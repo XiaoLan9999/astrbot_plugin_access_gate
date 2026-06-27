@@ -1,0 +1,66 @@
+{
+  "enabled": {
+    "description": "启用 Agent 门禁",
+    "hint": "关闭后不再拦截任何 Agent 调用。",
+    "type": "bool",
+    "default": true
+  },
+  "allowed_groups": {
+    "description": "QQ 群聊白名单 / 已审核通过的群号",
+    "hint": "aiocqhttp / OneBot QQ 群只要群号在此列表内就允许调用 Agent；不会再检查群主/管理员或好友关系。",
+    "type": "list",
+    "default": []
+  },
+  "allowed_channels": {
+    "description": "跨平台频道白名单",
+    "hint": "用于 KOOK、Discord、Slack 等非 QQ 平台。建议由管理员在当前频道执行 /gate allow_current 自动添加。",
+    "type": "list",
+    "default": []
+  },
+  "authorized_reviewer_groups": {
+    "description": "私聊审核群号",
+    "hint": "QQ 私聊用户必须是机器人好友，并且属于这里任意一个群；群聊白名单不受此项限制。",
+    "type": "list",
+    "default": []
+  },
+  "cache_ttl_seconds": {
+    "description": "OneBot 查询缓存秒数",
+    "hint": "用于缓存好友列表和群成员列表；设置为 0 表示不缓存。",
+    "type": "int",
+    "slider": {
+      "min": 0,
+      "max": 3600,
+      "step": 30
+    },
+    "default": 300
+  },
+  "block_reply_cooldown_seconds": {
+    "description": "拦截提示冷却秒数",
+    "hint": "同一个私聊、群聊或频道在冷却时间内最多发送一次拦截提示；设置为 0 表示不冷却。",
+    "type": "int",
+    "slider": {
+      "min": 0,
+      "max": 3600,
+      "step": 10
+    },
+    "default": 60
+  },
+  "private_block_reply": {
+    "description": "私聊拦截提示",
+    "hint": "私聊用户未通过门禁时发送的提示。",
+    "type": "string",
+    "default": "你还没有通过机器人使用门禁。请先添加机器人好友，并加入已审核通过的私聊审核群。"
+  },
+  "group_block_reply_enabled": {
+    "description": "群聊/频道拦截时发送提示",
+    "hint": "默认关闭，避免未授权群或频道刷屏；即使开启，也会受到拦截提示冷却限制。",
+    "type": "bool",
+    "default": false
+  },
+  "group_block_reply": {
+    "description": "群聊/频道拦截提示",
+    "hint": "仅在开启“群聊/频道拦截时发送提示”后生效。",
+    "type": "string",
+    "default": "该群聊或频道还没有通过机器人门禁审核，已阻止 Agent 调用。"
+  }
+}
