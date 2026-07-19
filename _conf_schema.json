@@ -5,6 +5,24 @@
     "type": "bool",
     "default": true
   },
+  "user_whitelist_enabled": {
+    "description": "启用用户白名单模式",
+    "hint": "开启后，当前私聊、群聊或频道规则通过后，还要求发送者在“可使用用户白名单”中。",
+    "type": "bool",
+    "default": false
+  },
+  "user_whitelist_override_group_rules": {
+    "description": "用户白名单覆盖群规则",
+    "hint": "仅在启用用户白名单模式后生效。开启后，白名单用户可绕过 QQ 群白名单、跨平台频道白名单和私聊审核群限制；QQ 私聊仍必须是机器人好友。",
+    "type": "bool",
+    "default": false
+  },
+  "allowed_users": {
+    "description": "可使用用户白名单",
+    "hint": "开启用户白名单模式后生效。QQ 可直接填写 QQ 号；非 QQ 平台建议用 /gate allow_current_user 自动写入平台作用域用户键。",
+    "type": "list",
+    "default": []
+  },
   "allowed_groups": {
     "description": "QQ 群聊白名单 / 已审核通过的群号",
     "hint": "aiocqhttp / OneBot QQ 群只要群号在此列表内就允许调用 Agent；不会再检查群主/管理员或好友关系。",

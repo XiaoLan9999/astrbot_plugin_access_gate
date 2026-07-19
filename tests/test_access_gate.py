@@ -190,6 +190,9 @@ class AccessGateTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.config = {
             "enabled": True,
+            "user_whitelist_enabled": False,
+            "user_whitelist_override_group_rules": False,
+            "allowed_users": [],
             "allowed_groups": ["100"],
             "allowed_channels": [],
             "authorized_reviewer_groups": ["900"],
@@ -292,6 +295,76 @@ class AccessGateTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(event.stopped)
 
+    async def test_user_whitelist_mode_blocks_unlisted_user_in_allowed_group(self):
+        self.config["user_whitelist_enabled"] = True
+        self.config["allowed_users"] = ["8"]
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="9",
+            group_id="100",
+            bot=FakeBot(friends=[], groups={}),
+        )
+
+        await self.plugin.on_llm_request(event, object())
+
+        self.assertTrue(event.stopped)
+
+    async def test_user_whitelist_mode_allows_listed_user_in_allowed_group(self):
+        self.config["user_whitelist_enabled"] = True
+        self.config["allowed_users"] = ["9"]
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="9",
+            group_id="100",
+            bot=FakeBot(friends=[], groups={}),
+        )
+
+        await self.plugin.on_llm_request(event, object())
+
+        self.assertFalse(event.stopped)
+
+    async def test_user_whitelist_override_allows_listed_user_in_unlisted_group(self):
+        self.config["user_whitelist_enabled"] = True
+        self.config["user_whitelist_override_group_rules"] = True
+        self.config["allowed_users"] = ["9"]
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="9",
+            group_id="200",
+            bot=FakeBot(friends=[], groups={}),
+        )
+
+        await self.plugin.on_llm_request(event, object())
+
+        self.assertFalse(event.stopped)
+
+    async def test_user_whitelist_mode_blocks_unlisted_private_user(self):
+        self.config["user_whitelist_enabled"] = True
+        self.config["allowed_users"] = ["3"]
+        event = FakeEvent(
+            message_type=MessageType.FRIEND_MESSAGE,
+            sender_id="2",
+            bot=FakeBot(friends=["2"], groups={"900": [{"user_id": "2"}]}),
+        )
+
+        await self.plugin.on_llm_request(event, object())
+
+        self.assertTrue(event.stopped)
+
+    async def test_user_whitelist_override_allows_friend_without_reviewer_group(self):
+        self.config["user_whitelist_enabled"] = True
+        self.config["user_whitelist_override_group_rules"] = True
+        self.config["allowed_users"] = ["2"]
+        event = FakeEvent(
+            message_type=MessageType.FRIEND_MESSAGE,
+            sender_id="2",
+            bot=FakeBot(friends=["2"], groups={"900": [{"user_id": "3"}]}),
+        )
+
+        await self.plugin.on_llm_request(event, object())
+
+        self.assertFalse(event.stopped)
+
     async def test_kook_channel_not_allowed_is_blocked(self):
         event = FakeEvent(
             message_type=MessageType.GROUP_MESSAGE,
@@ -381,6 +454,94 @@ class AccessGateTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertNotIn("kook:kook-main:channel-1", self.config["allowed_channels"])
         self.assertEqual(len(results), 1)
+
+    async def test_user_whitelist_toggle_commands_update_config(self):
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="1",
+            group_id="999",
+            admin=True,
+        )
+
+        enable_results = [
+            result async for result in self.plugin.gate_enable_user_whitelist(event)
+        ]
+        override_results = [
+            result async for result in self.plugin.gate_enable_user_override(event)
+        ]
+        disable_override_results = [
+            result async for result in self.plugin.gate_disable_user_override(event)
+        ]
+        disable_results = [
+            result async for result in self.plugin.gate_disable_user_whitelist(event)
+        ]
+
+        self.assertTrue(enable_results)
+        self.assertTrue(override_results)
+        self.assertTrue(disable_override_results)
+        self.assertTrue(disable_results)
+        self.assertFalse(self.config["user_whitelist_enabled"])
+        self.assertFalse(self.config["user_whitelist_override_group_rules"])
+
+    async def test_allow_user_command_updates_config(self):
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="1",
+            group_id="999",
+            admin=True,
+        )
+
+        results = [result async for result in self.plugin.gate_allow_user(event, "9")]
+
+        self.assertIn("9", self.config["allowed_users"])
+        self.assertEqual(len(results), 1)
+
+    async def test_deny_user_command_updates_config(self):
+        self.config["allowed_users"] = ["9"]
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="1",
+            group_id="999",
+            admin=True,
+        )
+
+        results = [result async for result in self.plugin.gate_deny_user(event, "9")]
+
+        self.assertNotIn("9", self.config["allowed_users"])
+        self.assertEqual(len(results), 1)
+
+    async def test_allow_current_user_uses_platform_scoped_key_for_non_qq(self):
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="user-1",
+            group_id="channel-1",
+            session_id="channel-1",
+            platform_name="kook",
+            platform_id="kook-main",
+            admin=True,
+        )
+
+        results = [result async for result in self.plugin.gate_allow_current_user(event)]
+
+        self.assertIn("kook:kook-main:user-1", self.config["allowed_users"])
+        self.assertEqual(len(results), 1)
+
+    async def test_platform_scoped_user_whitelist_allows_non_qq_user(self):
+        self.config["user_whitelist_enabled"] = True
+        self.config["allowed_channels"] = ["kook:kook-main:channel-1"]
+        self.config["allowed_users"] = ["kook:kook-main:user-1"]
+        event = FakeEvent(
+            message_type=MessageType.GROUP_MESSAGE,
+            sender_id="user-1",
+            group_id="channel-1",
+            session_id="channel-1",
+            platform_name="kook",
+            platform_id="kook-main",
+        )
+
+        await self.plugin.on_llm_request(event, object())
+
+        self.assertFalse(event.stopped)
 
     async def test_allow_reviewer_group_command_updates_config(self):
         event = FakeEvent(

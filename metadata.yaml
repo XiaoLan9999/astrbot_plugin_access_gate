@@ -1,8 +1,8 @@
 name: astrbot_plugin_access_gate
 display_name: Agent 门禁
-desc: 为 AstrBot 提供 Agent 调用门禁，支持 QQ 私聊审核群、QQ 群白名单、跨平台频道白名单和拦截提示冷却。
-help: 使用 /gate status、/gate allow_current、/gate allow_group <群号>、/gate allow_reviewer_group <审核群号> 管理门禁。
-version: v0.2.0
+desc: 为 AstrBot 提供 Agent 调用门禁，支持 QQ 私聊审核群、QQ 群白名单、跨平台频道白名单、用户白名单模式和拦截提示冷却。
+help: 使用 /gate status、/gate allow_current、/gate allow_user <用户ID>、/gate enable_user_whitelist 管理门禁。
+version: v0.3.0
 author: XiaoLan9999
 repo: https://github.com/XiaoLan9999/astrbot_plugin_access_gate
 support_platforms:
