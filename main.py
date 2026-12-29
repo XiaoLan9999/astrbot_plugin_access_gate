@@ -33,8 +33,8 @@ class AccessGatePlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig | None = None):
         super().__init__(context)
         self.config = config or {}
-        self._friend_cache: tuple[float, set[str]] | None = None
-        self._group_member_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._friend_cache: dict[tuple[str, str], tuple[float, set[str]]] = {}
+        self._group_member_cache: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]]]] = {}
         self._block_reply_cooldowns: dict[str, float] = {}
 
     def _enabled(self) -> bool:
@@ -108,10 +108,12 @@ class AccessGatePlugin(Star):
         if group_id is None:
             self._group_member_cache.clear()
         else:
-            self._group_member_cache.pop(str(group_id), None)
+            for key in list(self._group_member_cache):
+                if key[2] == str(group_id):
+                    self._group_member_cache.pop(key)
 
     def _clear_all_cache(self) -> None:
-        self._friend_cache = None
+        self._friend_cache.clear()
         self._group_member_cache.clear()
 
     @staticmethod
@@ -246,9 +248,23 @@ class AccessGatePlugin(Star):
         ttl = self._cache_ttl()
         return ttl > 0 and time.monotonic() - cached_at <= ttl
 
+    def _onebot_cache_scope(self, event: AstrMessageEvent) -> tuple[str, str] | None:
+        if not self._cache_ttl():
+            return None
+        platform_id = self._safe_get_platform_id(event)
+        try:
+            self_id = str(event.get_self_id() or "").strip()
+        except Exception:
+            return None
+        if not platform_id or not self_id:
+            return None
+        return platform_id, self_id
+
     async def _friend_ids(self, event: AstrMessageEvent) -> set[str]:
-        if self._friend_cache and self._cache_valid(self._friend_cache[0]):
-            return self._friend_cache[1]
+        scope = self._onebot_cache_scope(event)
+        cached = self._friend_cache.get(scope) if scope else None
+        if cached and self._cache_valid(cached[0]):
+            return cached[1]
 
         friends = await self._call_onebot(event, "get_friend_list")
         if not isinstance(friends, list):
@@ -259,7 +275,8 @@ class AccessGatePlugin(Star):
             for friend in friends
             if isinstance(friend, dict) and friend.get("user_id") is not None
         }
-        self._friend_cache = (time.monotonic(), friend_ids)
+        if scope:
+            self._friend_cache[scope] = (time.monotonic(), friend_ids)
         return friend_ids
 
     async def _group_members(
@@ -268,7 +285,9 @@ class AccessGatePlugin(Star):
         group_id: str,
     ) -> list[dict[str, Any]]:
         group_id = str(group_id).strip()
-        cached = self._group_member_cache.get(group_id)
+        scope = self._onebot_cache_scope(event)
+        key = (*scope, group_id) if scope else None
+        cached = self._group_member_cache.get(key) if key else None
         if cached and self._cache_valid(cached[0]):
             return cached[1]
 
@@ -282,7 +301,8 @@ class AccessGatePlugin(Star):
             raise GateCheckError(f"invalid_group_member_list:{group_id}")
 
         normalized = [member for member in members if isinstance(member, dict)]
-        self._group_member_cache[group_id] = (time.monotonic(), normalized)
+        if key:
+            self._group_member_cache[key] = (time.monotonic(), normalized)
         return normalized
 
     async def _is_user_friend(self, event: AstrMessageEvent, user_id: str) -> bool:
