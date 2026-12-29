@@ -6,6 +6,7 @@ import types
 from pathlib import Path
 import sys
 from typing import Any
+from unittest.mock import patch
 
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
@@ -202,6 +203,56 @@ class AccessGateTests(unittest.IsolatedAsyncioTestCase):
             "group_block_reply_enabled": False,
         }
         self.plugin = AccessGatePlugin(context=object(), config=self.config)
+
+    async def test_private_cache_is_scoped_to_platform_and_bot(self):
+        self.config["cache_ttl_seconds"] = 300
+        params = dict(message_type=MessageType.FRIEND_MESSAGE, sender_id="2")
+        first = FakeBot(friends=["2"], groups={"900": [{"user_id": "2"}]})
+        allowed = FakeEvent(**params, platform_id="a", self_id="10", bot=first)
+        await self.plugin.enforce_message_access(allowed)
+        self.assertFalse(allowed.stopped)
+
+        other_account = FakeEvent(
+            **params, platform_id="a", self_id="11",
+            bot=FakeBot(friends=[], groups=first.groups),
+        )
+        other_platform = FakeEvent(
+            **params, platform_id="b", self_id="10",
+            bot=FakeBot(friends=["2"], groups={"900": []}),
+        )
+        await self.plugin.on_llm_request(other_account, object())
+        await self.plugin.enforce_message_access(other_platform)
+        self.assertTrue(other_account.stopped)
+        self.assertTrue(other_platform.stopped)
+
+    async def test_missing_cache_identity_rechecks_membership(self):
+        self.config["cache_ttl_seconds"] = 300
+        for platform, account in (("", "10"), ("a", "")):
+            with self.subTest(platform=platform, account=account):
+                bot = FakeBot(friends=["2"], groups={"900": [{"user_id": "2"}]})
+                event = FakeEvent(
+                    message_type=MessageType.FRIEND_MESSAGE, sender_id="2",
+                    platform_id=platform, self_id=account, bot=bot,
+                )
+                self.assertTrue((await self.plugin._check_access(event)).allowed)
+                bot.groups["900"] = []
+                self.assertFalse((await self.plugin._check_access(event)).allowed)
+
+    async def test_cache_expiry_and_group_invalidation(self):
+        self.config["cache_ttl_seconds"] = 300
+        bot = FakeBot(friends=["2"], groups={"900": [{"user_id": "2"}]})
+        event = FakeEvent(message_type=MessageType.FRIEND_MESSAGE, sender_id="2", bot=bot)
+        with patch.object(bot, "call_action", wraps=bot.call_action) as call:
+            with patch("main.time", monotonic=lambda: 100):
+                self.assertTrue((await self.plugin._check_access(event)).allowed)
+                self.assertTrue((await self.plugin._check_access(event)).allowed)
+                self.assertEqual(call.await_count, 2)
+                self.plugin._clear_group_cache("900")
+                self.assertTrue((await self.plugin._check_access(event)).allowed)
+                self.assertEqual(call.await_count, 3)
+            with patch("main.time", monotonic=lambda: 401):
+                self.assertTrue((await self.plugin._check_access(event)).allowed)
+                self.assertEqual(call.await_count, 5)
 
     async def test_private_non_friend_is_blocked(self):
         event = FakeEvent(
